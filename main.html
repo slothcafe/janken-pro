@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#151923">
+  <title>じゃんけんPro | その手が、すべてを語る。</title>
+  <meta name="description" content="ただのじゃんけんでは終わらない。手の形と、その手が放つ印象で勝負する。ひとりでも、二人でも楽しめる新感覚じゃんけんゲーム。">
+  <meta property="og:title" content="じゃんけんPro | その手が、すべてを語る。">
+  <meta property="og:description" content="ただのじゃんけんでは終わらない。手の形と、その手が放つ印象で勝負する。ひとりでも、二人でも楽しめる新感覚じゃんけんゲーム。">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://janken.slothcafe.net/">
+  <meta property="og:image" content="https://janken.slothcafe.net/ogp.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ダークネイビーの背景に、じゃんけんProのタイトルとグー・チョキの石像風イラスト">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32" type="image/x-icon">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@600;700;800&amp;family=Noto+Sans+JP:wght@400;600;700;900&amp;display=swap">
+  <link rel="stylesheet" href="./style.css">
+  <script id="mediapipe-hands" src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" integrity="sha384-oHwoZ9HyKv5ark5VOH+XWdbNfmhYtptAOBuV8plz6mAfXvTA6d8fULuYllWouEK2" crossorigin="anonymous" defer></script>
+  <script type="module" src="./script.js"></script>
+</head>
+<body>
+  <header class="game-header">
+    <div class="game-shell header-content">
+      <a class="brand" href="./" aria-label="じゃんけんPro タイトル">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="wordmark">じゃんけん<span>Pro</span></span>
+      </a>
+      <a class="back-link" href="./" aria-label="タイトルに戻る">タイトル</a>
+    </div>
+  </header>
+
+  <main class="game-shell game" id="game">
+    <ol class="match-steps" id="match-steps" aria-label="対戦の進行状況" hidden>
+      <li class="player-one"><span>PLAYER 1</span></li>
+      <li class="player-two"><span>PLAYER 2</span></li>
+      <li><span>結果</span></li>
+    </ol>
+
+    <section class="panel stage" id="stage" aria-labelledby="stage-title" hidden>
+      <h1 id="stage-title" tabindex="-1"></h1>
+      <div class="camera-frame" id="camera-frame">
+        <video id="video" width="640" height="480" autoplay muted playsinline aria-hidden="true"></video>
+        <canvas id="canvas" width="640" height="480" role="img" aria-label="カメラプレビュー" hidden></canvas>
+        <div class="camera-guide" id="camera-guide" aria-hidden="true" hidden>
+          <span class="guide-corners"></span>
+          <span class="guide-caption">枠の中に手を映す</span>
+        </div>
+        <div class="camera-placeholder" id="camera-placeholder">
+          <span class="guide-corners" aria-hidden="true"></span>
+          <span class="frame-symbol" aria-hidden="true"></span>
+          <p id="frame-message"></p>
+        </div>
+      </div>
+      <div class="stage-controls">
+        <p class="stage-status" id="stage-status" role="status"></p>
+        <div class="ratios live-ratios" id="live-ratios" role="group" aria-label="手の割合" hidden></div>
+        <button class="button button-primary" id="stage-action" type="button" aria-describedby="camera-privacy-note" disabled>カメラを起動</button>
+        <p class="camera-privacy-note" id="camera-privacy-note">カメラ映像は端末内で処理され、外部には送信されません。AI評価には手の特徴を表すテキストのみを使用します。対戦の総合コメントには勝敗結果と印象評価のテキストも使用します。</p>
+      </div>
+    </section>
+
+    <section class="results solo-result" id="solo-result" aria-labelledby="solo-result-title" hidden>
+      <h1 id="solo-result-title" tabindex="-1">鑑定結果</h1>
+      <div id="solo-hand"></div>
+      <article class="panel comment spotlight">
+        <h2>AIの印象コメント</h2>
+        <p id="solo-comment"></p>
+      </article>
+      <p class="ai-status" id="solo-ai-status" role="status" hidden></p>
+      <div class="result-actions">
+        <button class="button button-primary" id="solo-replay" type="button">もう一度遊ぶ</button>
+        <a class="button button-secondary" href="./">タイトルに戻る</a>
+      </div>
+    </section>
+
+    <section class="panel match-reveal" id="match-reveal" aria-labelledby="reveal-title" hidden>
+      <header class="reveal-heading">
+        <p class="comeback" id="reveal-comeback" hidden>逆転勝利！</p>
+        <h1 id="reveal-title" tabindex="-1"></h1>
+      </header>
+      <div class="reveal-arena">
+        <div class="reveal-hands" id="reveal-hands" hidden>
+          <div class="reveal-hand player-one">
+            <p class="player-name">PLAYER 1</p>
+            <div class="hand-photo" id="reveal-photo-1"><span>撮影画像なし</span></div>
+          </div>
+          <span class="reveal-vs" aria-hidden="true">VS</span>
+          <div class="reveal-hand player-two">
+            <p class="player-name">PLAYER 2</p>
+            <div class="hand-photo" id="reveal-photo-2"><span>撮影画像なし</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="reveal-evaluation" id="reveal-evaluation" aria-hidden="true" hidden>
+        <div class="total-score">
+          <div class="score-player player-one"><strong id="reveal-p1-score"></strong></div>
+          <p id="reveal-score-label"></p>
+          <div class="score-player player-two"><strong id="reveal-p2-score"></strong></div>
+        </div>
+        <div class="score-track" id="reveal-score-track">
+          <div class="player-one" id="reveal-p1-bar"></div>
+          <div class="player-two" id="reveal-p2-bar"></div>
+        </div>
+        <div class="reveal-impressions" id="reveal-impressions" hidden>
+          <span class="player-one" id="reveal-p1-impression"></span>
+          <span>AI印象評価</span>
+          <span class="player-two" id="reveal-p2-impression"></span>
+        </div>
+      </div>
+      <p class="visually-hidden" id="reveal-announcement" role="status"></p>
+    </section>
+
+    <section class="results" id="match-result" aria-labelledby="match-result-title" hidden>
+      <div class="panel result-hero">
+        <p class="comeback" id="comeback" hidden>逆転勝利！</p>
+        <h1 id="match-result-title" tabindex="-1"></h1>
+        <div class="total-score" role="group" aria-label="総合スコア">
+          <div class="score-player player-one">
+            <span>プレイヤー1</span>
+            <strong id="p1-total"></strong>
+          </div>
+          <p>総合スコア</p>
+          <div class="score-player player-two">
+            <span>プレイヤー2</span>
+            <strong id="p2-total"></strong>
+          </div>
+        </div>
+        <div class="score-track" aria-hidden="true">
+          <div class="player-one" id="p1-total-bar"></div>
+          <div class="player-two" id="p2-total-bar"></div>
+        </div>
+        <p class="ai-status" id="match-ai-status" role="status" hidden></p>
+      </div>
+
+      <div class="comparison" id="player-comparison" role="group" aria-label="両プレイヤーの手"></div>
+
+      <section class="panel breakdown" aria-labelledby="breakdown-title">
+        <div class="breakdown-heading">
+          <h2 id="breakdown-title">勝敗の内訳</h2>
+          <p id="score-weights"></p>
+        </div>
+        <table aria-labelledby="breakdown-title">
+          <thead>
+            <tr>
+              <th scope="col"><span class="visually-hidden">評価項目</span></th>
+              <th class="player-one" scope="col">PLAYER 1</th>
+              <th class="player-two" scope="col">PLAYER 2</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">じゃんけん評価</th>
+              <td id="p1-rps"></td>
+              <td id="p2-rps"></td>
+            </tr>
+            <tr>
+              <th scope="row">AI印象評価</th>
+              <td id="p1-ai"></td>
+              <td id="p2-ai"></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <article class="panel comment spotlight">
+        <h2>AIの総合コメント</h2>
+        <p id="battle-comment" role="status"></p>
+      </article>
+
+      <section class="player-comments" aria-labelledby="comments-title">
+        <h2 id="comments-title">AIの印象コメント</h2>
+        <article class="panel comment player-one">
+          <h3>プレイヤー1</h3>
+          <p id="p1-comment"></p>
+        </article>
+        <article class="panel comment player-two">
+          <h3>プレイヤー2</h3>
+          <p id="p2-comment"></p>
+        </article>
+      </section>
+
+      <div class="result-actions">
+        <button class="button button-primary" id="match-replay" type="button">もう一度対戦する</button>
+        <a class="button button-secondary" href="./">タイトルに戻る</a>
+      </div>
+    </section>
+  </main>
+
+  <template id="ratios-template">
+    <div class="ratio-item ratio-rock">
+      <span>グー</span><strong class="ratio-value" data-ratio="goo"></strong>
+      <progress max="100" value="0" aria-hidden="true"></progress>
+    </div>
+    <div class="ratio-item ratio-scissors">
+      <span>チョキ</span><strong class="ratio-value" data-ratio="choki"></strong>
+      <progress max="100" value="0" aria-hidden="true"></progress>
+    </div>
+    <div class="ratio-item ratio-paper">
+      <span>パー</span><strong class="ratio-value" data-ratio="paa"></strong>
+      <progress max="100" value="0" aria-hidden="true"></progress>
+    </div>
+  </template>
+
+  <template id="hand-card-template">
+    <article class="panel hand-card">
+      <h2 class="player-name"></h2>
+      <div class="hand-photo">
+        <img width="640" height="480" hidden>
+        <span>撮影画像なし</span>
+      </div>
+      <p class="hand-name"></p>
+      <div class="ratios hand-ratios" role="group" aria-label="手の割合"></div>
+      <dl class="impression-metrics">
+        <div>
+          <dt>評価基準</dt>
+          <dd class="impression-criterion"></dd>
+        </div>
+        <div>
+          <dt>印象スコア</dt>
+          <dd class="impression-score"><strong></strong><span> / 100</span></dd>
+        </div>
+      </dl>
+    </article>
+  </template>
+</body>
+</html>

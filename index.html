@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#151923">
+  <title>じゃんけんPro | その手が、すべてを語る。</title>
+  <meta name="description" content="ただのじゃんけんでは終わらない。手の形と、その手が放つ印象で勝負する。ひとりでも、二人でも楽しめる新感覚じゃんけんゲーム。">
+  <link rel="canonical" href="https://janken.slothcafe.net/">
+  <meta property="og:title" content="じゃんけんPro | その手が、すべてを語る。">
+  <meta property="og:description" content="ただのじゃんけんでは終わらない。手の形と、その手が放つ印象で勝負する。ひとりでも、二人でも楽しめる新感覚じゃんけんゲーム。">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://janken.slothcafe.net/">
+  <meta property="og:image" content="https://janken.slothcafe.net/ogp.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="ダークネイビーの背景に、じゃんけんProのタイトルとグー・チョキの石像風イラスト">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32" type="image/x-icon">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@600;700;800&amp;family=Noto+Sans+JP:wght@400;600;700;900&amp;display=swap">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body class="title-page">
+  <main class="title-shell">
+    <div class="title-intro">
+      <h1 class="wordmark">じゃんけん<span>Pro</span></h1>
+      <p class="title-tagline">その手が、すべてを語る。</p>
+    </div>
+    <div class="title-art">
+      <img src="./images/junken-arena.webp" width="960" height="960" alt="" fetchpriority="high">
+    </div>
+    <div class="title-modes">
+      <nav class="mode-links" aria-label="ゲームモード">
+        <a class="mode-link mode-primary" href="./main.html?mode=single" aria-labelledby="single-mode-label" aria-describedby="single-mode-description">
+          <span class="mode-icon mode-icon-single" aria-hidden="true"></span>
+          <span class="mode-text">
+            <strong id="single-mode-label">ひとりで遊ぶ</strong>
+            <span id="single-mode-description">自分の手をAIで鑑定</span>
+          </span>
+        </a>
+        <a class="mode-link" href="./main.html?mode=versus" aria-labelledby="versus-mode-label" aria-describedby="versus-mode-description">
+          <span class="mode-icon mode-icon-versus" aria-hidden="true"></span>
+          <span class="mode-text">
+            <strong id="versus-mode-label">対戦モード</strong>
+            <span id="versus-mode-description">同じ端末で2人対戦</span>
+          </span>
+        </a>
+      </nav>
+      <details class="how-to title-disclosure">
+        <summary>遊び方</summary>
+        <div class="title-disclosure-copy">
+          <p>手の形からグー・チョキ・パーらしさを判定し、さらに、その手が放つ印象を鑑定します。</p>
+          <p>勝敗を決めるのは、手の形だけではありません。</p>
+          <p>じゃんけんで劣勢でも、印象次第で勝負は覆ります。</p>
+        </div>
+      </details>
+    </div>
+  </main>
+  <footer class="title-footer">
+    <details class="title-disclosure">
+      <summary aria-labelledby="about-label" aria-describedby="title-credit">
+        <span id="about-label">本アプリについて</span>
+        <span class="title-credit" id="title-credit">制作：<span>Sloth Cafe</span></span>
+      </summary>
+      <div class="title-disclosure-copy">
+        <p>カメラ映像と撮影画像は端末内で処理され、外部には送信されません。アプリは撮影画像を永続保存しません。</p>
+        <p>AI印象評価では、手の特徴を表すテキストをCloudflare Workers AIへ送信します。対戦の総合コメント生成時には、勝敗結果と印象評価のテキストも送信します。</p>
+        <p>不正利用を防ぐため、IPアドレスに基づいてAPIのリクエスト頻度を制限します。MediaPipeとフォントは外部サービスから読み込みます。</p>
+        <p>AIの評価はゲーム内の演出です。利用者本人を評価するものではありません。AIの利用状況によって、印象評価や総合コメントを利用できない場合があります。</p>
+      </div>
+    </details>
+  </footer>
+</body>
+</html>

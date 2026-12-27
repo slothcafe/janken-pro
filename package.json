@@ -1,0 +1,35 @@
+{
+  "name": "janken-pro",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:worker": "npm run build && wrangler dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "deploy": "npm run build && wrangler deploy",
+    "test": "node --test test/scoring.test.js test/worker.test.js",
+    "test:browser": "npm run build && node --test --test-timeout=30000 test/browser.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/slothcafe/janken-pro.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/slothcafe/janken-pro/issues"
+  },
+  "homepage": "https://github.com/slothcafe/janken-pro#readme",
+  "description": "カメラで認識した手の形とAIによる印象評価で勝負するブラウザ向けじゃんけんゲーム。",
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "vite": "^6.4.6",
+    "wrangler": "4.172.1"
+  }
+}
