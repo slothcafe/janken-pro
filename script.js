@@ -1,9 +1,11 @@
-import { describeHandPose, getScores } from './hand.js';
+import { analyzeHandPose, describeHandPose, handPercentages } from './hand.js';
+import { createHandDebug } from './hand-debug.js';
 import { AI_WEIGHT, RPS_WEIGHT, calculateVersusScore } from './scoring.js';
 import { AI_TEXT_LIMITS, IMPRESSION_CRITERIA, criterionName, isImpressionScore, selectCriterionId } from './shared/impression.js';
 
 const byId = id => document.getElementById(id);
-const isVersus = new URLSearchParams(window.location.search).get('mode') === 'versus';
+const params = new URLSearchParams(window.location.search);
+const isVersus = params.get('mode') === 'versus';
 const stage = byId('stage');
 const stageTitle = byId('stage-title');
 const stageStatus = byId('stage-status');
@@ -13,6 +15,7 @@ const cameraPrivacyNote = byId('camera-privacy-note');
 const video = byId('video');
 const canvas = byId('canvas');
 const canvasCtx = canvas.getContext('2d');
+const handDebug = params.get('debug') === '1' ? createHandDebug() : null;
 const liveRatios = byId('live-ratios');
 const matchSteps = byId('match-steps');
 const soloResult = byId('solo-result');
@@ -82,8 +85,9 @@ function initializeRatios(container) {
 }
 
 function updateRatios(container, scores) {
+  const percentages = scores && handPercentages(scores);
   for (const value of container.querySelectorAll('[data-ratio]')) {
-    const percentage = scores ? Math.round(scores[value.dataset.ratio] * 100) : null;
+    const percentage = percentages?.[value.dataset.ratio] ?? null;
     const text = percentage === null ? '—' : `${percentage}%`;
     if (value.textContent !== text) value.textContent = text;
     value.nextElementSibling.value = percentage ?? 0;
@@ -149,6 +153,7 @@ function setPhase(phase, { focus = false, error } = {}) {
 
 function clearCameraFrame() {
   canvasCtx.clearRect(0, 0, canvas.width, canvas.height);
+  handDebug?.clear();
   updateRatios(liveRatios, null);
 }
 
@@ -245,7 +250,7 @@ function startCamera(focus = false) {
 function drawCameraFrame(image) {
   const sourceWidth = image?.videoWidth || image?.naturalWidth || image?.width;
   const sourceHeight = image?.videoHeight || image?.naturalHeight || image?.height;
-  if (!(sourceWidth > 0 && sourceHeight > 0)) return false;
+  if (!(sourceWidth > 0 && sourceHeight > 0)) return null;
 
   const { width, height } = canvas;
   const scale = Math.max(width / sourceWidth, height / sourceHeight);
@@ -254,10 +259,11 @@ function drawCameraFrame(image) {
   const left = (sourceWidth - cropWidth) / 2;
   const top = (sourceHeight - cropHeight) / 2;
   const facingMode = video.srcObject?.getVideoTracks()[0]?.getSettings?.().facingMode;
+  const mirrored = facingMode !== 'environment';
   canvasCtx.clearRect(0, 0, width, height);
   canvasCtx.save();
   try {
-    if (facingMode !== 'environment') {
+    if (mirrored) {
       canvasCtx.translate(width, 0);
       canvasCtx.scale(-1, 1);
     }
@@ -266,20 +272,32 @@ function drawCameraFrame(image) {
   } finally {
     canvasCtx.restore();
   }
-  return true;
+  return { sourceWidth, sourceHeight, scale, left, top, mirrored };
 }
 
 function handleCameraResults(results) {
-  if (!isCurrentCamera(pendingFrame) || !drawCameraFrame(results.image)) return;
+  if (!isCurrentCamera(pendingFrame)) return;
+  const view = drawCameraFrame(results.image);
+  if (!view) {
+    round.frame = null;
+    stageAction.disabled = true;
+    clearCameraFrame();
+    if (round.phase === 'capture') showStatus('手の検出待ち');
+    return;
+  }
 
   if (round.phase === 'camera-starting') setPhase('capture');
-  const landmarks = results.multiHandLandmarks?.[0];
-  const scores = getScores(landmarks);
-  round.frame = scores ? { landmarks, scores } : null;
+  const imageLandmarks = results.multiHandLandmarks?.[0];
+  const worldLandmarks = results.multiHandWorldLandmarks?.[0];
+  const frame = { imageLandmarks, worldLandmarks, imageSize: { width: view.sourceWidth, height: view.sourceHeight } };
+  const pose = analyzeHandPose(frame);
+  const scores = pose?.scores;
+  round.frame = pose ? { imageLandmarks, scores, fingers: pose.fingers } : null;
+  handDebug?.update(frame, pose, view);
   stageAction.disabled = !scores;
   if (!isVersus) updateRatios(liveRatios, scores);
   if (scores) showStatus('手を認識しました', 'detected');
-  else if (landmarks) showStatus('手を認識できません。枠の中央に映してください。', 'error');
+  else if (imageLandmarks || worldLandmarks) showStatus('手を認識できません。枠の中央に映してください。', 'error');
   else showStatus('手の検出待ち');
 }
 
@@ -346,10 +364,10 @@ function validAiText(value, limit) {
   return typeof value === 'string' && Boolean(value.trim()) && [...value].length <= limit;
 }
 
-async function analyzeHand(landmarks, signal, criterionId) {
+async function analyzeHand({ imageLandmarks, fingers }, signal, criterionId) {
   let handShape;
   try {
-    handShape = describeHandPose(landmarks);
+    handShape = describeHandPose(imageLandmarks, fingers);
   } catch {
     return { errorCode: 'AI_UNAVAILABLE' };
   }
@@ -420,7 +438,7 @@ async function captureHand() {
   round.frame = null;
   clearCameraFrame();
 
-  const analysis = await analyzeHand(frame.landmarks, signal, criterionId);
+  const analysis = await analyzeHand(frame, signal, criterionId);
   if (signal.aborted) return;
   Object.assign(hand, analysis);
   if (!isVersus) showSoloResult(hand);
@@ -668,6 +686,8 @@ document.addEventListener('DOMContentLoaded', () => {
 window.addEventListener('pagehide', () => {
   round?.controller.abort();
   stopCamera();
+  if (round) round.frame = null;
+  handDebug?.clear();
   clearReveal();
 });
 
