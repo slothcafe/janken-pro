@@ -29,7 +29,7 @@
   "description": "カメラで認識した手の形とAIによる印象評価で勝負するブラウザ向けじゃんけんゲーム。",
   "devDependencies": {
     "playwright": "^1.66.1",
-    "vite": "^6.4.6",
+    "vite": "^8.4.6",
     "wrangler": "4.172.1"
   }
 }
