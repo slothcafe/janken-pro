@@ -45,6 +45,7 @@
       <div class="camera-frame" id="camera-frame">
         <video id="video" width="640" height="480" autoplay muted playsinline aria-hidden="true"></video>
         <canvas id="canvas" width="640" height="480" role="img" aria-label="カメラプレビュー" hidden></canvas>
+        <canvas id="hand-debug-overlay" aria-hidden="true" hidden></canvas>
         <div class="camera-guide" id="camera-guide" aria-hidden="true" hidden>
           <span class="guide-corners"></span>
           <span class="guide-caption">枠の中に手を映す</span>
@@ -62,6 +63,26 @@
         <p class="camera-privacy-note" id="camera-privacy-note">カメラ映像は端末内で処理され、外部には送信されません。AI評価には手の特徴を表すテキストのみを使用します。対戦の総合コメントには勝敗結果と印象評価のテキストも使用します。</p>
       </div>
     </section>
+
+    <details class="panel hand-debug" id="hand-debug" hidden>
+      <summary>手認識デバッグ</summary>
+      <p id="hand-debug-source"></p>
+      <div class="hand-debug-table" tabindex="0" role="region" aria-label="各指の特徴量">
+        <table>
+          <caption>関節角度は度、距離は手の大きさで正規化</caption>
+          <thead>
+            <tr><th scope="col">指</th><th scope="col">MCP</th><th scope="col">PIP / IP</th><th scope="col">DIP</th>
+              <th scope="col">直線性</th><th scope="col">距離</th><th scope="col">伸び</th></tr>
+          </thead>
+          <tbody id="hand-debug-fingers"></tbody>
+        </table>
+      </div>
+      <table>
+        <thead><tr><th scope="col">手</th><th scope="col">類似度</th><th scope="col">割合</th></tr></thead>
+        <tbody id="hand-debug-scores"></tbody>
+      </table>
+      <button class="button button-secondary" id="hand-debug-download" type="button" disabled>特徴点をJSONで保存</button>
+    </details>
 
     <section class="results solo-result" id="solo-result" aria-labelledby="solo-result-title" hidden>
       <h1 id="solo-result-title" tabindex="-1">鑑定結果</h1>

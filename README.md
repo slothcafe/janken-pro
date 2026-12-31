@@ -39,6 +39,12 @@ npm run dev:worker -- --local
 
 実際のAI推論を試すときは、Cloudflareの権限と利用枠を確認し、`npx wrangler login` の後に `npm run dev:worker` を実行します。`ai.remote` の設定により、このモードでAPIから実行した推論もアカウントの利用枠を消費します。 [Workers AI Binding](https://developers.cloudflare.com/workers-ai/configuration/bindings/)
 
+### 手認識のデバッグ
+
+プレイ画面のURLに `debug=1` を付けます。Viteでは、ひとりプレイが `/main.html?mode=single&debug=1`、2人対戦が `/main.html?mode=versus&debug=1` です。撮影中はカメラプレビューに骨格が重なり、「手認識デバッグ」を開くと使用中の座標系、指ごとの角度・直線性・距離・伸び具合、各手の類似度と割合を確認できます。
+
+「特徴点をJSONで保存」を押すと、その時点の特徴点、入力サイズ、計算結果、判定ロジックのバージョンを端末にダウンロードできます。JSONを読み込んだオブジェクトを `analyzeHandPose()` に渡すと、そのフレームの判定を再現できます。調整値は [hand.js](hand.js) の `EXTENSION` と `SIMILARITY` にあります。
+
 ## テスト
 
 ```sh
@@ -49,7 +55,7 @@ npm run build
 npx wrangler deploy --dry-run
 ```
 
-`npm test` はスコア計算、APIの入出力、頻度制限、AI停止時にBindingが呼ばれないことを確認します。`npm run test:browser` はローカルWorkerとPlaywrightで、狭い画面での操作、撮影と対戦の演出、AI停止時の対戦などを確認します。カメラやAIの応答にはテスト用データを使用します。
+`npm test` は手認識、対戦スコア計算、APIの入出力、頻度制限、AI停止時にBindingが呼ばれないことを確認します。`npm run test:browser` はローカルWorkerとPlaywrightで、狭い画面での操作、撮影と対戦の演出、デバッグ表示とJSON保存、AI停止時の対戦などを確認します。カメラやAIの応答にはテスト用データを使用します。
 
 インストール済みのChromeで実行する場合は `JUNKEN_CHROME_CHANNEL=chrome npm run test:browser` を使います。GitHub ActionsではNode.js 24でユニットテスト、ビルド、ブラウザテストを実行します。
 

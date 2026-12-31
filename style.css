@@ -457,13 +457,32 @@ img { display: block; max-inline-size: 100%; }
   pointer-events: none;
 }
 
-#canvas {
+#canvas, #hand-debug-overlay {
   position: absolute;
   inset: 0;
   display: block;
   inline-size: 100%;
   block-size: 100%;
 }
+
+#hand-debug-overlay {
+  z-index: 1;
+  pointer-events: none;
+}
+
+.hand-debug { padding: var(--panel-padding); }
+.hand-debug summary { cursor: pointer; }
+.hand-debug > :not(summary) { margin-block-start: var(--gap-sm); }
+.hand-debug-table { overflow-x: auto; }
+.hand-debug table {
+  border-collapse: collapse;
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.hand-debug caption { padding-block-end: .35rem; text-align: start; }
+.hand-debug :is(th, td) { padding: .25rem .35rem; white-space: nowrap; }
+.hand-debug th:first-child { text-align: start; }
 
 .camera-guide, .camera-placeholder {
   position: absolute;

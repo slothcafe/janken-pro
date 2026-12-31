@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { analyzeHandPose, HAND_ANALYSIS_VERSION } from '../hand.js';
+import { paper, partlyBent, rock, scissors, toImageLandmarks } from './fixtures/hand-landmarks.js';
 
 let localWorker;
 let stateDirectory;
@@ -64,15 +66,9 @@ after(async () => {
   if (stateDirectory) await rm(stateDirectory, { recursive: true, force: true });
 });
 
-function handLandmarks(fingerHeights) {
-  const landmarks = [{ x: 0.5, y: 0.9, z: 0 }];
-  for (const x of [0.25, 0.36, 0.48, 0.6, 0.72]) {
-    for (const y of fingerHeights) landmarks.push({ x, y, z: 0 });
-  }
-  return landmarks;
-}
-const extendedHand = handLandmarks([0.72, 0.63, 0.54, 0.45]);
-const foldedHand = handLandmarks([0.72, 0.63, 0.68, 0.7]);
+const extendedHand = toImageLandmarks(paper);
+const foldedHand = toImageLandmarks(rock);
+const intermediateHand = toImageLandmarks(partlyBent);
 const impression = (score, { label = '不屈の鉄拳', criterion = '力強さ', comment = '固く結ばれた拳に意志が宿る。' } = {}) => ({
   poeticLabel: label, impressionCriterion: criterion, impressionScore: score, impressionComment: comment,
 });
@@ -90,6 +86,7 @@ async function openGame(t, mode, answer, {
   startErrors = [],
   reducedMotion = 'no-preference',
   nativeCamera = false,
+  debug = false,
 } = {}) {
   const isMobile = viewport.width < 500;
   const context = await browser.newContext({
@@ -116,6 +113,7 @@ async function openGame(t, mode, answer, {
     }
 
     let selectedLandmarks = extendedHand;
+    let selectedWorldLandmarks;
     let resolveFrame;
     window.Hands = class {
       setOptions() {}
@@ -141,11 +139,18 @@ async function openGame(t, mode, answer, {
             context.fillStyle = '#fff';
             context.fillRect(325, 150, 150, 150);
           } else {
-            image.width = 2;
-            image.height = 2;
-            context.putImageData(new ImageData(Uint8ClampedArray.from(framePixels.flat()), 2, 2), 0, 0);
+            image.width = 8;
+            image.height = 6;
+            for (const [index, [r, g, b]] of framePixels.entries()) {
+              context.fillStyle = `rgb(${r}, ${g}, ${b})`;
+              context.fillRect((index % 2) * 4, Math.floor(index / 2) * 3, 4, 3);
+            }
           }
-          this.callback({ image, multiHandLandmarks: selectedLandmarks === null ? [] : [selectedLandmarks] });
+          this.callback({
+            image,
+            multiHandLandmarks: selectedLandmarks ? [selectedLandmarks] : [],
+            multiHandWorldLandmarks: selectedWorldLandmarks ? [selectedWorldLandmarks] : undefined,
+          });
         } finally {
           resolveFrame?.();
           resolveFrame = undefined;
@@ -183,8 +188,9 @@ async function openGame(t, mode, answer, {
         window.testCameraActive = false;
         (window.testStoppedCameraStarts ??= []).push(start);
       };
-      window.sendTestHand = landmarks => {
+      window.sendTestHand = ({ landmarks, worldLandmarks }) => {
         selectedLandmarks = landmarks;
+        selectedWorldLandmarks = worldLandmarks;
         time++;
         return new Promise(resolve => { resolveFrame = resolve; });
       };
@@ -202,15 +208,20 @@ async function openGame(t, mode, answer, {
   assert.ok(await page.getByText('Sloth Cafe').isVisible());
   assert.equal(await page.getByRole('link', { name: 'Sloth Cafe' }).count(), 0);
   await assertLayout(page, '.title-shell');
-  await page.getByRole('link', { name: mode === 'single' ? 'ひとりで遊ぶ' : '対戦モード' }).click();
+  const gameLink = page.getByRole('link', { name: mode === 'single' ? 'ひとりで遊ぶ' : '対戦モード' });
+  if (debug) {
+    const gameUrl = new URL(await gameLink.getAttribute('href'), origin);
+    gameUrl.searchParams.set('debug', '1');
+    await page.goto(gameUrl.href);
+  } else await gameLink.click();
   await page.waitForURL(url => url.searchParams.get('mode') === mode);
   await page.locator('#stage').waitFor();
   return { page, requests, action: page.locator('#stage-action') };
 }
 
-async function sendHand(page, landmarks = extendedHand) {
+async function sendHand(page, landmarks = extendedHand, worldLandmarks) {
   await page.waitForFunction(() => window.testCameraActive);
-  await page.evaluate(points => window.sendTestHand(points), landmarks);
+  await page.evaluate(frame => window.sendTestHand(frame), { landmarks, worldLandmarks });
 }
 
 async function rapidClicks(button) {
@@ -266,6 +277,12 @@ async function readRpsPercentages(container) {
   return container.locator('[data-ratio]').allTextContents();
 }
 
+async function assertDominantRatio(container, hand, minimum = 85) {
+  const ratios = (await readRpsPercentages(container)).map(Number.parseFloat);
+  assert.equal(ratios.reduce((sum, value) => sum + value, 0), 100);
+  assert.ok(ratios[['goo', 'choki', 'paa'].indexOf(hand)] >= minimum, `Expected ${hand} in ${ratios.join(', ')}`);
+}
+
 async function captureVersusHands(page, firstHand = extendedHand, secondHand = extendedHand) {
   const action = page.locator('#stage-action');
   for (const [player, landmarks] of [[1, firstHand], [2, secondHand]]) {
@@ -312,6 +329,15 @@ async function assertTotal(page, expected) {
   const [p1, p2] = expected;
   const outcome = p1 === p2 ? '引き分け' : `プレイヤー${p1 > p2 ? 1 : 2}の勝利`;
   assert.equal(await page.locator('#match-result-title').textContent(), outcome);
+}
+
+async function assertPaperBeatsRock(page) {
+  const hands = page.locator('#player-comparison .hand-card');
+  await assertDominantRatio(hands.nth(0), 'goo');
+  await assertDominantRatio(hands.nth(1), 'paa');
+  const rps = (await page.locator('#p1-rps, #p2-rps').allTextContents()).map(Number);
+  assert.ok(rps[1] >= 85 && rps[1] < 100, `Expected a strong, fractional win for paper in ${rps.join(', ')}`);
+  await assertTotal(page, rps);
 }
 
 async function assertLayout(page, selector = '#game', expectedWidth) {
@@ -437,6 +463,8 @@ test('single play submits once, shows the actual captured image and renders AI t
   assert.ok(await action.isDisabled());
   await assertCameraPrivacyNote(page, action);
   await sendHand(page);
+  assert.equal(await page.locator('#hand-debug').isVisible(), false);
+  assert.equal(await page.locator('#hand-debug-overlay').isVisible(), false);
   const preview = await readCameraPreview(page);
   assert.deepEqual(preview.pixels, mirroredFramePixels);
   const liveRatios = await readRpsPercentages(page.locator('#live-ratios'));
@@ -484,14 +512,9 @@ test('single play clears stale ratios and accepts only complete, usable hands', 
   assert.ok(await action.isDisabled());
 
   await sendHand(page, foldedHand);
-  assert.deepEqual(await readRpsPercentages(live), ['59%', '1%', '40%']);
-
-  // The straight index finger produces a cosine slightly below -1 before clamping.
-  const straightHand = extendedHand
-    .with(5, { x: 0.4375, y: 0.875, z: 0 })
-    .with(6, { x: 0.375, y: 0.5, z: 0 })
-    .with(8, { x: 0.3125, y: 0.125, z: 0 });
-  await sendHand(page, straightHand);
+  await assertDominantRatio(live, 'goo');
+  await sendHand(page, toImageLandmarks(scissors));
+  await assertDominantRatio(live, 'choki');
   assert.ok(await action.isEnabled());
 
   const invalidHands = [
@@ -502,14 +525,14 @@ test('single play clears stale ratios and accepts only complete, usable hands', 
     ['NaN coordinate', extendedHand.with(5, { ...extendedHand[5], x: NaN })],
     ['infinite coordinate', extendedHand.with(7, { ...extendedHand[7], z: Infinity })],
     ['all points coincide', Array(21).fill(extendedHand[0])],
-    ['thumb angle has a zero-length vector', extendedHand.with(2, extendedHand[1])],
+    ['finger angle has a zero-length vector', extendedHand.with(7, extendedHand[6])],
     ['angle calculation overflows', extendedHand.with(8, { ...extendedHand[8], x: Number.MAX_VALUE })],
     ['ratio calculation overflows', extendedHand.with(0, { ...extendedHand[0], x: Number.MAX_VALUE })],
   ];
   for (const [reason, landmarks] of invalidHands) {
     await sendHand(page);
     assert.ok(await action.isEnabled(), reason);
-    assert.deepEqual(await readRpsPercentages(live), ['11%', '18%', '72%'], reason);
+    await assertDominantRatio(live, 'paa');
     await sendHand(page, landmarks);
     assert.ok(await action.isDisabled(), reason);
     assert.deepEqual(await readRpsPercentages(live), ['—', '—', '—'], reason);
@@ -519,7 +542,7 @@ test('single play clears stale ratios and accepts only complete, usable hands', 
   }
 
   await sendHand(page, foldedHand);
-  assert.deepEqual(await readRpsPercentages(live), ['59%', '1%', '40%']);
+  await assertDominantRatio(live, 'goo');
   await action.click();
   await page.locator('#solo-replay').waitFor();
   assert.equal(requests.length, 1);
@@ -553,7 +576,7 @@ test('versus play displays a comeback before receiving the battle comment and se
     }
     return route.fulfill({ json: impression(number === 1 ? 99 : 1) });
   });
-  await captureVersusHands(page, foldedHand, extendedHand);
+  await captureVersusHands(page, intermediateHand, extendedHand);
   await startReveal(page, action);
   assert.equal(await page.locator('#reveal-title').textContent(), 'じゃんけん…');
   await rapidClicks(action);
@@ -562,32 +585,35 @@ test('versus play displays a comeback before receiving the battle comment and se
   assert.equal(await page.locator('#reveal-title').textContent(), 'じゃんけん評価');
   await assertRevealScore(page, [50, 50]);
   await page.clock.runFor(600);
-  await assertRevealScore(page, [32.9, 67.1]);
+  const rps = await assertRevealScore(page);
+  assert.ok(rps[0] > 28 && rps[0] < 45, 'Paper has the RPS advantage over the mixed hand');
   assert.equal(await page.locator('#reveal-impressions').isVisible(), false);
   await page.clock.runFor(320);
   assert.equal(await page.locator('#reveal-title').textContent(), '印象評価を反映');
   assert.deepEqual(await page.locator('#reveal-impressions .player-one, #reveal-impressions .player-two').allTextContents(), ['99点', '1点']);
   const [beforeCrossing] = await assertRevealScore(page);
-  assert.ok(beforeCrossing > 32.9 && beforeCrossing < 50);
+  assert.ok(beforeCrossing > rps[0] && beforeCrossing < 50);
   assert.equal(await page.locator('#reveal-score-track[data-crossed]').count(), 0);
   await page.clock.runFor(500);
   const [afterCrossing] = await assertRevealScore(page);
-  assert.ok(afterCrossing > 50 && afterCrossing < 56);
+  assert.ok(afterCrossing > 50);
   assert.equal(await page.locator('#reveal-score-track[data-crossed]').count(), 1);
   assert.equal(await page.locator('#reveal-comeback').isVisible(), false);
   await page.clock.runFor(300);
-  await assertRevealScore(page, [56, 44]);
+  const total = await assertRevealScore(page);
+  assert.ok(afterCrossing < total[0]);
+  assert.ok(Math.abs(total[0] - (.65 * rps[0] + .35 * 99)) < .1);
   assert.equal(await page.locator('#reveal-title').textContent(), 'プレイヤー1の勝利');
   assert.ok(await page.locator('#reveal-comeback').isVisible());
   assert.equal(requests.length, 2);
   await page.clock.runFor(450);
   await pending.promise;
 
-  await assertTotal(page, [56, 44]);
+  await assertTotal(page, total);
   assert.ok(await page.locator('#comeback').isVisible());
   assert.equal(await page.locator('#match-reveal img').count(), 0);
   assert.deepEqual(await page.locator('.impression-criterion').allTextContents(), ['力強さ', '力強さ']);
-  assert.equal(await page.locator('#p1-rps').textContent(), '32.9');
+  assert.equal(await page.locator('#p1-rps').textContent(), rps[0].toFixed(1));
   assert.equal(await page.locator('#p2-ai').textContent(), '1点');
   assert.equal(await page.locator('#score-weights').textContent(), 'じゃんけん65%・AI35%');
   assert.equal(await page.locator('#battle-comment').textContent(), '総合コメントを生成中…');
@@ -600,7 +626,7 @@ test('versus play displays a comeback before receiving the battle comment and se
   release.resolve();
   await page.getByText(markup, { exact: true }).waitFor();
   assert.equal(await page.locator('[data-ai-probe]').count(), 0);
-  await assertTotal(page, [56, 44]);
+  await assertTotal(page, total);
 });
 
 test('a 16:9 source is center-cropped to 4:3 without stretching', async t => {
@@ -618,6 +644,80 @@ test('a 16:9 source is center-cropped to 4:3 without stretching', async t => {
   assert.deepEqual(pixels, [black, black, white, white, white, black]);
   const bounds = await canvas.boundingBox();
   assert.ok(Math.abs(bounds.width / bounds.height - 4 / 3) < .001);
+});
+
+test('debug mode overlays the cropped hand and downloads the current pose without altering the photo', async t => {
+  const { page, requests, action } = await openGame(t, 'single', route => route.fulfill({ json: impression(90) }), {
+    debug: true,
+  });
+  await page.evaluate(() => { window.testWideFrame = true; });
+  const size = { width: 800, height: 450 };
+  const imageLandmarks = toImageLandmarks(paper, size);
+  const overlay = page.locator('#hand-debug-overlay');
+  const panel = page.locator('#hand-debug');
+  const source = page.locator('#hand-debug-source');
+  const download = panel.getByRole('button', { name: '特徴点をJSONで保存' });
+  const [thumbX, thumbY] = [(imageLandmarks[4].x * 800 - 100) * 480 / 450, imageLandmarks[4].y * 480];
+  const pixelAt = (x, y) => overlay.evaluate((canvas, coordinates) =>
+    [...canvas.getContext('2d').getImageData(...coordinates, 1, 1).data], [Math.round(x), Math.round(y)]);
+
+  await sendHand(page, imageLandmarks, rock);
+  assert.ok(await action.isEnabled());
+  assert.ok(await overlay.isVisible());
+  assert.deepEqual(await overlay.boundingBox(), await page.locator('#canvas').boundingBox());
+  assert.deepEqual(await pixelAt(640 - thumbX, thumbY), [255, 255, 255, 255]);
+  assert.equal(await panel.evaluate(element => element.open), false);
+  await panel.locator('summary').click();
+  await panel.getByText('World Landmarks', { exact: true }).waitFor();
+  await assertLayout(page);
+  await assertDominantRatio(page.locator('#live-ratios'), 'goo');
+  assert.equal(await panel.locator('#hand-debug-fingers tr').count(), 5);
+  assert.match(await panel.getByRole('row', { name: /人差し指/ }).locator('td').first().textContent(), /^\d+\.\d$/);
+
+  const exported = page.waitForEvent('download');
+  await download.click();
+  const file = await exported;
+  assert.match(file.suggestedFilename(), /^janken-hand-\d+\.json$/);
+  const json = JSON.parse(await readFile(await file.path(), 'utf8'));
+  assert.deepEqual(Object.keys(json).sort(), ['coordinateSystem', 'fingers', 'imageLandmarks', 'imageSize',
+    'scores', 'similarities', 'version', 'worldLandmarks']);
+  assert.equal(json.version, HAND_ANALYSIS_VERSION);
+  assert.deepEqual(json.imageSize, size);
+  assert.deepEqual(json.worldLandmarks, rock);
+  assert.deepEqual(json.imageLandmarks, imageLandmarks);
+  const { coordinateSystem, fingers, similarities, scores } = json;
+  assert.equal(coordinateSystem, 'world');
+  // Trigonometric results can differ in their last few bits between Chrome and Node.
+  const atFixturePrecision = pose => JSON.parse(JSON.stringify(pose, (_, value) =>
+    typeof value === 'number' ? Number(value.toFixed(9)) : value));
+  assert.deepEqual(atFixturePrecision(analyzeHandPose(json)), atFixturePrecision({ coordinateSystem, fingers, similarities, scores }));
+  assert.ok(json.scores.goo > .85);
+  assert.equal(requests.length, 0);
+
+  await sendHand(page, imageLandmarks, rock.with(6, rock[5]));
+  assert.equal(await source.textContent(), 'Image Landmarks');
+  await assertDominantRatio(page.locator('#live-ratios'), 'paa');
+  await sendHand(page, null);
+  assert.ok(await action.isDisabled());
+  assert.ok(await download.isDisabled());
+  assert.deepEqual(await pixelAt(640 - thumbX, thumbY), [0, 0, 0, 0]);
+
+  await sendHand(page, imageLandmarks, rock);
+  const preview = await readCameraPreview(page);
+  await action.click();
+  await page.locator('#solo-replay').waitFor();
+  assert.equal(await page.locator('#solo-result img').getAttribute('src'), preview.image);
+  assert.equal(await panel.isVisible(), false);
+  assert.equal(await overlay.isVisible(), false);
+  assert.equal(requests.length, 1);
+  assertHandPayload(requests[0]);
+  assert.match(requests[0].handShape, /人差し指は深く曲げている/);
+
+  await page.evaluate(() => { window.testCameraFacingMode = 'environment'; });
+  await page.locator('#solo-replay').click();
+  await sendHand(page, imageLandmarks);
+  assert.equal(await source.textContent(), 'Image Landmarks');
+  assert.deepEqual(await pixelAt(thumbX, thumbY), [255, 255, 255, 255]);
 });
 
 test('the browser camera API plays a real MediaStream and releases its tracks after capture', async t => {
@@ -711,7 +811,7 @@ test('versus keeps captures private through the handoff and reveals both unchang
     const resultImage = cards[index].locator('img');
     assert.equal(await resultImage.getAttribute('src'), image);
     assert.equal(await resultImage.evaluate(element => getComputedStyle(element).transform), 'none');
-    assert.deepEqual(await readRpsPercentages(cards[index]), ['11%', '18%', '72%']);
+    await assertDominantRatio(cards[index], 'paa');
   }
   assert.ok(!(await note.isVisible()));
   assert.equal(requests.length, 2);
@@ -743,7 +843,7 @@ test('a match with neither impression has a winner and keeps the magnitude of th
   await captureVersusHands(page, foldedHand, extendedHand);
   await action.click();
   await page.locator('#match-ai-status').waitFor();
-  await assertTotal(page, [32.9, 67.1]);
+  await assertPaperBeatsRock(page);
   assert.match(await page.locator('#match-ai-status').textContent(), /少し時間をおいて/);
   assert.match(await page.locator('#battle-comment').textContent(), /幕を閉じた/);
   assert.equal(requests.length, 2);
@@ -758,8 +858,7 @@ test('the disabled local Worker leaves a match playable with only the hand ratio
   await page.locator('#match-ai-status').waitFor();
   assert.match(await page.locator('#match-ai-status').textContent(), /AI解析を利用できません。.*手の割合で判定/);
   assert.equal(await page.locator('#score-weights').textContent(), 'じゃんけん100%');
-  assert.equal((await readRpsPercentages(page.locator('#player-comparison'))).length, 6);
-  await assertTotal(page, [32.9, 67.1]);
+  await assertPaperBeatsRock(page);
   assert.equal(requests.length, 2);
 });
 
@@ -767,14 +866,13 @@ test('a displayed RPS tie produces a normal AI-assisted win and reduced motion s
   const { page, requests, action } = await openGame(t, 'versus', (route, number, payload) =>
     route.fulfill({ json: payload.requestType === 'battleComment' ? { battleComment: '総合コメント' }
       : impression(number === 1 ? 90 : 60) }), { reducedMotion: 'reduce' });
-  const slightlyShorterIndex = extendedHand.with(8, { ...extendedHand[8], y: extendedHand[8].y + .002 });
-  await captureVersusHands(page, slightlyShorterIndex, extendedHand);
+  await captureVersusHands(page, intermediateHand, intermediateHand);
   await freezeClock(page);
   await rapidClicks(action);
 
   // Verify the final state without advancing the animation clock.
   await page.locator('#match-result').waitFor();
-  await assertTotal(page, [55.2, 44.8]);
+  await assertTotal(page, [55.3, 44.7]);
   assert.deepEqual(await page.locator('#p1-rps, #p2-rps').allTextContents(), ['50.0', '50.0']);
   assert.equal(await page.locator('#comeback').isVisible(), false);
   assert.equal(await page.locator('#match-reveal').isVisible(), false);

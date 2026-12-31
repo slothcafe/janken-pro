@@ -12,7 +12,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
-    "test": "node --test test/scoring.test.js test/worker.test.js",
+    "test": "node --test test/hand.test.js test/scoring.test.js test/worker.test.js",
     "test:browser": "npm run build && node --test --test-timeout=30000 test/browser.test.js"
   },
   "repository": {
